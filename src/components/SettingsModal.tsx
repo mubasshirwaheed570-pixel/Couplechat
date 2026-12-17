@@ -19,8 +19,12 @@ interface SettingsModalProps {
   onClearAllMemories: () => Promise<void>;
   onClearConversation: () => Promise<void>;
   onOpenCharacterProfile: () => void;
+  onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  signingIn?: boolean;
+  authError?: string | null;
   userEmail: string | null;
+  isSignedIn: boolean;
   liveMessageCount: number;
 }
 
@@ -90,8 +94,12 @@ export function SettingsModal({
   onClearAllMemories,
   onClearConversation,
   onOpenCharacterProfile,
+  onSignIn,
   onSignOut,
+  signingIn = false,
+  authError = null,
   userEmail,
+  isSignedIn,
   liveMessageCount,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<
@@ -621,23 +629,41 @@ export function SettingsModal({
                 )}
               </div>
 
-              <div className="bg-white rounded-xl p-4 border border-slate-200/80 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">
-                    Signed-in Account
-                  </p>
-                  <p className="text-xs text-slate-500 truncate">
-                    {userEmail || "Authenticated Google Account"}
-                  </p>
+              <div className="bg-white rounded-xl p-4 border border-slate-200/80 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {isSignedIn ? "Cloud Sync Account" : "Storage Mode"}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {isSignedIn
+                        ? userEmail || "Authenticated Google Account"
+                        : "Saved locally on this browser · Optional cloud sync"}
+                    </p>
+                  </div>
+                  {isSignedIn ? (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700 min-h-[44px] shrink-0"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={onSignIn}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#016a57] disabled:opacity-60 text-xs font-medium text-white min-h-[44px] shrink-0"
+                    >
+                      <span>{signingIn ? "Signing in..." : "Google Sign-In"}</span>
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700 min-h-[44px] shrink-0"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
-                </button>
+                {authError && !isSignedIn && (
+                  <p className="text-xs text-rose-600 leading-snug">{authError}</p>
+                )}
               </div>
             </>
           )}

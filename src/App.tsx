@@ -70,15 +70,46 @@ const STARTER_PROMPTS = [
   "Tumhari best friend kaun hai?",
 ];
 
+const LOCAL_SETTINGS_KEY = "aamna_ai_settings_v1";
+const LOCAL_MESSAGES_KEY = "aamna_ai_messages_v1";
+const LOCAL_MEMORIES_KEY = "aamna_ai_memories_v1";
+
+function readLocalStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalStorage<T>(key: string, value: T): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
-  const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS);
-  const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([]);
-  const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [settings, setSettings] = useState<UserSettings>(() => ({
+    ...DEFAULT_USER_SETTINGS,
+    ...readLocalStorage<Partial<UserSettings>>(LOCAL_SETTINGS_KEY, {}),
+  }));
+  const [liveMessages, setLiveMessages] = useState<ChatMessage[]>(() => {
+    const stored = readLocalStorage<ChatMessage[]>(LOCAL_MESSAGES_KEY, []);
+    return Array.isArray(stored) ? stored : [];
+  });
+  const [memories, setMemories] = useState<MemoryItem[]>(() => {
+    const stored = readLocalStorage<MemoryItem[]>(LOCAL_MEMORIES_KEY, []);
+    return Array.isArray(stored) ? stored : [];
+  });
 
   const [inputText, setInputText] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -125,12 +156,21 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Subscribe to settings, messages, and memories when authenticated
+  // Subscribe to Firestore when optionally signed in; otherwise keep localStorage persistence
   useEffect(() => {
-    if (!authReady || !user) {
-      setLiveMessages([]);
-      setMemories([]);
-      setSettings(DEFAULT_USER_SETTINGS);
+    if (!authReady) {
+      return;
+    }
+
+    if (!user) {
+      setSettings({
+        ...DEFAULT_USER_SETTINGS,
+        ...readLocalStorage<Partial<UserSettings>>(LOCAL_SETTINGS_KEY, {}),
+      });
+      const storedMsgs = readLocalStorage<ChatMessage[]>(LOCAL_MESSAGES_KEY, []);
+      setLiveMessages(Array.isArray(storedMsgs) ? storedMsgs : []);
+      const storedMems = readLocalStorage<MemoryItem[]>(LOCAL_MEMORIES_KEY, []);
+      setMemories(Array.isArray(storedMems) ? storedMems : []);
       return;
     }
 
@@ -256,7 +296,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !user) return;
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom =
@@ -264,14 +303,12 @@ export default function App() {
     if (distanceFromBottom < 260) {
       scrollToBottom("smooth");
     }
-  }, [liveMessages.length, isTyping, authReady, user, scrollToBottom]);
+  }, [liveMessages.length, isTyping, scrollToBottom]);
 
   useEffect(() => {
-    if (user && authReady) {
-      const timer = window.setTimeout(() => scrollToBottom("auto"), 120);
-      return () => window.clearTimeout(timer);
-    }
-  }, [user, authReady, settings.showSampleHistory, scrollToBottom]);
+    const timer = window.setTimeout(() => scrollToBottom("auto"), 120);
+    return () => window.clearTimeout(timer);
+  }, [settings.showSampleHistory, scrollToBottom]);
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -306,7 +343,11 @@ export default function App() {
   };
 
   const handleSaveSettings = async (next: UserSettings) => {
-    if (!user) return;
+    if (!user) {
+      setSettings(next);
+      writeLocalStorage(LOCAL_SETTINGS_KEY, next);
+      return;
+    }
     const uid = user.uid;
     const path = `users/${uid}/settings/preferences`;
     try {
@@ -325,13 +366,28 @@ export default function App() {
   };
 
   const handleAddMemory = async (fact: string, category: MemoryCategory) => {
-    if (!user) return;
+    const cleanFact = fact.trim().slice(0, 400);
+    if (!user) {
+      const nextItem: MemoryItem = {
+        id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        fact: cleanFact,
+        category,
+        source: "manual",
+        createdAtMs: Date.now(),
+      };
+      setMemories((prev) => {
+        const updated = [nextItem, ...prev].slice(0, 100);
+        writeLocalStorage(LOCAL_MEMORIES_KEY, updated);
+        return updated;
+      });
+      return;
+    }
     const uid = user.uid;
     const path = `users/${uid}/memories`;
     try {
       await addDoc(collection(db, "users", uid, "memories"), {
         ownerId: uid,
-        fact: fact.trim().slice(0, 400),
+        fact: cleanFact,
         category,
         source: "manual",
         createdAt: serverTimestamp(),
@@ -342,7 +398,14 @@ export default function App() {
   };
 
   const handleDeleteMemory = async (memoryId: string) => {
-    if (!user) return;
+    if (!user) {
+      setMemories((prev) => {
+        const updated = prev.filter((m) => m.id !== memoryId);
+        writeLocalStorage(LOCAL_MEMORIES_KEY, updated);
+        return updated;
+      });
+      return;
+    }
     const uid = user.uid;
     const path = `users/${uid}/memories/${memoryId}`;
     try {
@@ -353,7 +416,12 @@ export default function App() {
   };
 
   const handleClearAllMemories = async () => {
-    if (!user || memories.length === 0) return;
+    if (memories.length === 0) return;
+    if (!user) {
+      setMemories([]);
+      writeLocalStorage(LOCAL_MEMORIES_KEY, []);
+      return;
+    }
     const uid = user.uid;
     const path = `users/${uid}/memories`;
     try {
@@ -368,13 +436,18 @@ export default function App() {
   };
 
   const handleClearConversation = async () => {
-    if (!user || liveMessages.length === 0) return;
+    if (liveMessages.length === 0) return;
     activeTurnRef.current += 1;
     abortControllerRef.current?.abort();
     clearPendingTimers();
     recentSentQueueRef.current = [];
     setIsTyping(false);
     setChatError(null);
+    if (!user) {
+      setLiveMessages([]);
+      writeLocalStorage(LOCAL_MESSAGES_KEY, []);
+      return;
+    }
     const uid = user.uid;
     const path = `users/${uid}/messages`;
     try {
@@ -388,8 +461,25 @@ export default function App() {
     }
   };
 
-  const saveAamnaMessage = async (uid: string, text: string) => {
+  const saveAamnaMessage = async (uid: string | null, text: string) => {
     const nowMs = Date.now();
+    if (!uid) {
+      const msg: ChatMessage = {
+        id: `msg_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+        sender: "aamna",
+        text: text.slice(0, 2000),
+        timestampMs: nowMs,
+        dateKey: getDateKeyFromMs(nowMs),
+        status: "read",
+        isSample: false,
+      };
+      setLiveMessages((prev) => {
+        const updated = [...prev, msg].slice(-250);
+        writeLocalStorage(LOCAL_MESSAGES_KEY, updated);
+        return updated;
+      });
+      return;
+    }
     const path = `users/${uid}/messages`;
     try {
       const msgRef = doc(collection(db, "users", uid, "messages"));
@@ -408,10 +498,37 @@ export default function App() {
   };
 
   const saveAutoMemories = async (
-    uid: string,
+    uid: string | null,
     items: Array<{ fact: string; category: MemoryCategory }>
   ) => {
     if (!items.length) return;
+    if (!uid) {
+      setMemories((prev) => {
+        const existingLower = new Set(
+          prev.map((m) => m.fact.trim().toLowerCase())
+        );
+        const additions: MemoryItem[] = [];
+        for (const item of items) {
+          const normalized = item.fact.trim();
+          if (normalized.length < 2 || existingLower.has(normalized.toLowerCase())) {
+            continue;
+          }
+          existingLower.add(normalized.toLowerCase());
+          additions.push({
+            id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            fact: normalized.slice(0, 400),
+            category: item.category,
+            source: "auto",
+            createdAtMs: Date.now(),
+          });
+        }
+        if (additions.length === 0) return prev;
+        const updated = [...additions, ...prev].slice(0, 100);
+        writeLocalStorage(LOCAL_MEMORIES_KEY, updated);
+        return updated;
+      });
+      return;
+    }
     const existingLower = new Set(
       memories.map((m) => m.fact.trim().toLowerCase())
     );
@@ -444,13 +561,34 @@ export default function App() {
       pendingTimersRef.current.push(id);
     });
 
+  const updateLocalMessageStatus = (
+    docIds: string[],
+    status: "sent" | "delivered" | "read"
+  ) => {
+    if (docIds.length === 0) return;
+    const idSet = new Set(docIds);
+    setLiveMessages((prev) => {
+      let changed = false;
+      const updated = prev.map((m) => {
+        if (idSet.has(m.id) && m.status !== status) {
+          changed = true;
+          return { ...m, status };
+        }
+        return m;
+      });
+      if (changed) {
+        writeLocalStorage(LOCAL_MESSAGES_KEY, updated);
+      }
+      return changed ? updated : prev;
+    });
+  };
+
   const requestAamnaReply = async (
     userText: string,
     burstDocIds: string[],
     contextMessages: ChatMessage[]
   ) => {
-    if (!user) return;
-    const uid = user.uid;
+    const uid = user?.uid ?? null;
     const turnId = ++activeTurnRef.current;
 
     // Cancel any superseded in-flight request/timers to prevent duplicate replies
@@ -466,6 +604,10 @@ export default function App() {
     const requestStartMs = Date.now();
     const deliveredTimer = window.setTimeout(() => {
       if (activeTurnRef.current !== turnId) return;
+      if (!uid) {
+        updateLocalMessageStatus(burstDocIds, "delivered");
+        return;
+      }
       for (const docId of burstDocIds) {
         updateDoc(doc(db, "users", uid, "messages", docId), {
           status: "delivered",
@@ -529,10 +671,14 @@ export default function App() {
       const stillActiveBeforeTyping = await waitMs(initialDelayMs, turnId);
       if (!stillActiveBeforeTyping) return;
 
-      for (const docId of burstDocIds) {
-        updateDoc(doc(db, "users", uid, "messages", docId), {
-          status: "read",
-        }).catch(() => {});
+      if (!uid) {
+        updateLocalMessageStatus(burstDocIds, "read");
+      } else {
+        for (const docId of burstDocIds) {
+          updateDoc(doc(db, "users", uid, "messages", docId), {
+            status: "read",
+          }).catch(() => {});
+        }
       }
 
       // Step 5: Sequential delivery loop — NO Promise.all, independent delay per bubble
@@ -604,40 +750,59 @@ export default function App() {
   const handleSendMessage = async (textToSend?: string) => {
     const raw = typeof textToSend === "string" ? textToSend : inputText;
     const trimmed = raw.trim();
-    if (!trimmed || !user) return;
+    if (!trimmed) return;
 
     if (typeof textToSend !== "string") {
       setInputText("");
     }
 
-    const uid = user.uid;
+    const uid = user?.uid ?? null;
     const nowMs = Date.now();
     const dateKey = getDateKeyFromMs(nowMs);
-    const messagesPath = `users/${uid}/messages`;
+    let createdDocId: string;
 
-    const newMsgRef = doc(collection(db, "users", uid, "messages"));
-    const createdDocId = newMsgRef.id;
-
-    // Persist optimistically so UI and Gemini request never stall on network write ack
-    setDoc(newMsgRef, {
-      ownerId: uid,
-      sender: "user",
-      text: trimmed.slice(0, 2000),
-      timestampMs: nowMs,
-      dateKey,
-      status: "sent",
-      createdAt: serverTimestamp(),
-    }).catch((error) => {
-      const msg =
-        error instanceof Error
-          ? error.message
-          : "Could not save message to database.";
-      setChatError({
-        message: `Message delivery issue: ${msg}`,
-        retryText: trimmed,
+    if (!uid) {
+      createdDocId = `msg_${nowMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const localUserMsg: ChatMessage = {
+        id: createdDocId,
+        sender: "user",
+        text: trimmed.slice(0, 2000),
+        timestampMs: nowMs,
+        dateKey,
+        status: "sent",
+        isSample: false,
+      };
+      setLiveMessages((prev) => {
+        const updated = [...prev, localUserMsg].slice(-250);
+        writeLocalStorage(LOCAL_MESSAGES_KEY, updated);
+        return updated;
       });
-      console.error("Firestore message save error:", messagesPath, error);
-    });
+    } else {
+      const messagesPath = `users/${uid}/messages`;
+      const newMsgRef = doc(collection(db, "users", uid, "messages"));
+      createdDocId = newMsgRef.id;
+
+      // Persist optimistically so UI and Gemini request never stall on network write ack
+      setDoc(newMsgRef, {
+        ownerId: uid,
+        sender: "user",
+        text: trimmed.slice(0, 2000),
+        timestampMs: nowMs,
+        dateKey,
+        status: "sent",
+        createdAt: serverTimestamp(),
+      }).catch((error) => {
+        const msg =
+          error instanceof Error
+            ? error.message
+            : "Could not save message to database.";
+        setChatError({
+          message: `Message delivery issue: ${msg}`,
+          retryText: trimmed,
+        });
+        console.error("Firestore message save error:", messagesPath, error);
+      });
+    }
 
     recentSentQueueRef.current.push({
       id: createdDocId,
@@ -695,69 +860,6 @@ export default function App() {
         return `Custom (${settings.customMinSec}-${settings.customMaxSec}s)`;
     }
   }, [settings]);
-
-  if (!authReady) {
-    return (
-      <div className="min-h-dvh bg-[#efeae2] flex items-center justify-center p-6">
-        <div className="text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-[#008069]/15 mx-auto flex items-center justify-center">
-            <span className="w-5 h-5 rounded-full border-2 border-[#008069] border-t-transparent animate-spin" />
-          </div>
-          <p className="text-sm font-medium text-slate-600">
-            Opening Aamna AI Chat...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <div className="min-h-dvh bg-[#efeae2] flex flex-col">
-        <div className="h-36 bg-[#008069] w-full shrink-0" />
-        <main className="flex-1 flex items-start justify-center px-4 -mt-20 pb-10">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-md border border-slate-200/80 p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col items-center text-center space-y-3">
-              <Avatar size="lg" />
-              <div>
-                <h1 className="text-2xl font-bold text-slate-900">Aamna AI</h1>
-                <p className="text-xs text-slate-500 mt-1">
-                  Fictional AI Character · Simulated WhatsApp Companion
-                </p>
-              </div>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Chat naturally in everyday Hinglish with Aamna — powered by Gemini AI with persistent conversation history and long-term memory.
-              </p>
-            </div>
-
-            <div className="bg-[#f7f8fa] rounded-xl p-4 space-y-2 text-xs text-slate-600 border border-slate-200/70">
-              <p className="font-semibold text-slate-800">
-                Character & Experience Notes
-              </p>
-              <p>
-                Aamna is a fictional AI character (14, Class 9th, Aligarh). Sample conversations from 17 Nov to 17 Dec are fictional demo history, not real records.
-              </p>
-            </div>
-
-            {authError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                {authError}
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={handleSignIn}
-              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#008069] hover:bg-[#016a57] disabled:opacity-60 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2"
-            >
-              {signingIn ? "Signing in..." : "Continue with Google"}
-            </button>
-          </div>
-        </main>
-      </div>
-    );
-  }
 
   return (
     <div className="h-dvh w-full bg-[#dadbd3] flex items-center justify-center">
@@ -1128,8 +1230,12 @@ export default function App() {
         onClearAllMemories={handleClearAllMemories}
         onClearConversation={handleClearConversation}
         onOpenCharacterProfile={() => setCharacterModalOpen(true)}
+        onSignIn={handleSignIn}
         onSignOut={handleSignOut}
-        userEmail={user.email}
+        signingIn={signingIn}
+        authError={authError}
+        userEmail={user?.email ?? null}
+        isSignedIn={Boolean(user)}
         liveMessageCount={liveMessages.length}
       />
     </div>
