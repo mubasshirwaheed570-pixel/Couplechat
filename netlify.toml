@@ -1,0 +1,17 @@
+# Netlify build configuration
+#
+# The repository currently contains only README.md: there is no package.json,
+# no framework and no build step. Netlify therefore publishes the repository
+# root as-is, without running a build command.
+[build]
+  publish = "."
+
+# When the AI Studio app code (normally a Vite + React project using npm) is
+# pushed to this repository, replace the [build] section above with:
+#
+# [build]
+#   command = "npm run build"
+#   publish = "dist"
+#
+# [build.environment]
+#   NODE_VERSION = "22"
