@@ -1,17 +1,28 @@
-# Netlify build configuration
-#
-# The repository currently contains only README.md: there is no package.json,
-# no framework and no build step. Netlify therefore publishes the repository
-# root as-is, without running a build command.
 [build]
-  publish = "."
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
 
-# When the AI Studio app code (normally a Vite + React project using npm) is
-# pushed to this repository, replace the [build] section above with:
-#
-# [build]
-#   command = "npm run build"
-#   publish = "dist"
-#
-# [build.environment]
-#   NODE_VERSION = "22"
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"

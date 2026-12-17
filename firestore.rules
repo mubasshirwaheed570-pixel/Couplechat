@@ -1,0 +1,208 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'userName',
+        'delayMode',
+        'customMinSec',
+        'customMaxSec',
+        'personalityInstructions',
+        'showSampleHistory',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'userName',
+        'delayMode',
+        'customMinSec',
+        'customMaxSec',
+        'personalityInstructions',
+        'showSampleHistory',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.ownerId is string
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.userName is string
+      && data.userName.size() >= 1
+      && data.userName.size() <= 60
+      && data.delayMode is string
+      && data.delayMode in ['realistic', 'fast', 'instant', 'custom']
+      && (data.customMinSec is int || data.customMinSec is float)
+      && data.customMinSec >= 0
+      && data.customMinSec <= 120
+      && (data.customMaxSec is int || data.customMaxSec is float)
+      && data.customMaxSec >= data.customMinSec
+      && data.customMaxSec <= 120
+      && data.personalityInstructions is string
+      && data.personalityInstructions.size() <= 1000
+      && data.showSampleHistory is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'sender',
+        'text',
+        'timestampMs',
+        'dateKey',
+        'status',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'sender',
+        'text',
+        'timestampMs',
+        'dateKey',
+        'status',
+        'createdAt'
+      ])
+      && data.ownerId is string
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.sender is string
+      && data.sender in ['user', 'aamna']
+      && data.text is string
+      && data.text.size() >= 1
+      && data.text.size() <= 2000
+      && (data.timestampMs is int || data.timestampMs is float)
+      && data.timestampMs > 0
+      && data.dateKey is string
+      && data.dateKey.size() == 10
+      && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.status is string
+      && data.status in ['sent', 'delivered', 'read']
+      && data.createdAt is timestamp;
+    }
+
+    function isValidMemoryItem(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'fact',
+        'category',
+        'source',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'fact',
+        'category',
+        'source',
+        'createdAt'
+      ])
+      && data.ownerId is string
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.fact is string
+      && data.fact.size() >= 2
+      && data.fact.size() <= 400
+      && data.category is string
+      && data.category in ['user_detail', 'character_fact', 'preference', 'conversation_note']
+      && data.source is string
+      && data.source in ['auto', 'manual']
+      && data.createdAt is timestamp;
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwner(userId) && isVerifiedUser() && isValidId(userId) && isValidId(settingId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(settingId)
+        && isValidUserSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(settingId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'userName',
+          'delayMode',
+          'customMinSec',
+          'customMaxSec',
+          'personalityInstructions',
+          'showSampleHistory',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isVerifiedUser() && isValidId(userId) && isValidId(settingId);
+    }
+
+    match /users/{userId}/messages/{messageId} {
+      allow get: if isOwner(userId) && isVerifiedUser() && isValidId(userId) && isValidId(messageId);
+      allow list: if isOwner(userId) && isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(messageId)
+        && isValidChatMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(messageId)
+        && isValidChatMessage(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().sender == existing().sender
+        && incoming().text == existing().text
+        && incoming().timestampMs == existing().timestampMs
+        && incoming().dateKey == existing().dateKey
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isOwner(userId) && isVerifiedUser() && isValidId(userId) && isValidId(messageId);
+    }
+
+    match /users/{userId}/memories/{memoryId} {
+      allow get: if isOwner(userId) && isVerifiedUser() && isValidId(userId) && isValidId(memoryId);
+      allow list: if isOwner(userId) && isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(memoryId)
+        && isValidMemoryItem(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId) && isVerifiedUser() && isValidId(userId) && isValidId(memoryId);
+    }
+  }
+}

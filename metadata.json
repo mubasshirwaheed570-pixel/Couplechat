@@ -1,0 +1,8 @@
+{
+  "name": "Aamna AI",
+  "description": "WhatsApp-inspired fictional AI companion chat experience powered by Gemini with persistent memory and realistic Hinglish conversations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

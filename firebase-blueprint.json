@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User preferences for Aamna AI companion timing, personality, and sample history visibility.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the authenticated owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name used in conversation (defaults to Mubasshir).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "delayMode": {
+          "type": "string",
+          "description": "Response delay mode preset.",
+          "enum": ["realistic", "fast", "instant", "custom"]
+        },
+        "customMinSec": {
+          "type": "number",
+          "description": "Minimum custom delay in seconds."
+        },
+        "customMaxSec": {
+          "type": "number",
+          "description": "Maximum custom delay in seconds."
+        },
+        "personalityInstructions": {
+          "type": "string",
+          "description": "Optional user-configured personality instructions for Aamna.",
+          "maxLength": 1000
+        },
+        "showSampleHistory": {
+          "type": "boolean",
+          "description": "Whether the fictional sample conversation history is visible."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "userName",
+        "delayMode",
+        "customMinSec",
+        "customMaxSec",
+        "personalityInstructions",
+        "showSampleHistory",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single persisted chat message between the user and Aamna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the authenticated owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sender": {
+          "type": "string",
+          "description": "Message author role.",
+          "enum": ["user", "aamna"]
+        },
+        "text": {
+          "type": "string",
+          "description": "Message text content.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "timestampMs": {
+          "type": "number",
+          "description": "Client epoch milliseconds for chronological sorting."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Calendar date key YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Delivery status indicator.",
+          "enum": ["sent", "delivered", "read"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "sender",
+        "text",
+        "timestampMs",
+        "dateKey",
+        "status",
+        "createdAt"
+      ]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "A persistent memory fact remembered by Aamna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the authenticated owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fact": {
+          "type": "string",
+          "description": "Concise remembered fact or preference.",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "category": {
+          "type": "string",
+          "description": "Category of the stored memory.",
+          "enum": ["user_detail", "character_fact", "preference", "conversation_note"]
+        },
+        "source": {
+          "type": "string",
+          "description": "Whether the memory was learned automatically or added manually.",
+          "enum": ["auto", "manual"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "fact",
+        "category",
+        "source",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Per-user configuration document for Aamna chat behavior and UI visibility."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Per-user persistent live chat message history."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "Per-user persistent memory facts recalled and updated during conversations."
+    }
+  }
+}
