@@ -105,7 +105,8 @@ function sanitizeString(value: unknown, maxLen: number): string {
 let hydrogenRateLimitedUntil = 0;
 
 function getAiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const rawKey = process.env.GEMINI_API_KEY || "";
+  const apiKey = rawKey.trim().replace(/^["']|["']$/g, "");
   if (!apiKey) {
     throw new ChatApiError(
       500,
@@ -116,6 +117,78 @@ function getAiClient() {
     apiKey,
     httpOptions: { headers: { "User-Agent": "aistudio-build" } },
   });
+}
+
+function extractGeminiErrorDetails(err: unknown): {
+  status: number;
+  message: string;
+} {
+  const errObj =
+    err && typeof err === "object"
+      ? (err as {
+          message?: unknown;
+          statusCode?: unknown;
+          status?: unknown;
+          body?: unknown;
+        })
+      : null;
+
+  let status =
+    typeof errObj?.statusCode === "number"
+      ? errObj.statusCode
+      : typeof errObj?.status === "number"
+      ? errObj.status
+      : 0;
+
+  let parsedBodyMessage = "";
+  const rawBody = errObj?.body;
+  if (typeof rawBody === "string" && rawBody.trim()) {
+    try {
+      const parsed = JSON.parse(rawBody) as unknown;
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      if (first && typeof first === "object") {
+        const nestedErr = (first as { error?: { code?: unknown; message?: unknown; status?: unknown } }).error;
+        if (nestedErr) {
+          if (!status && typeof nestedErr.code === "number") {
+            status = nestedErr.code;
+          }
+          if (typeof nestedErr.message === "string" && nestedErr.message.trim()) {
+            parsedBodyMessage = nestedErr.message.trim();
+          }
+        }
+      }
+    } catch {
+      parsedBodyMessage = rawBody.trim().slice(0, 300);
+    }
+  }
+
+  const rawMsg =
+    typeof errObj?.message === "string"
+      ? errObj.message
+      : "Failed to generate AI response.";
+
+  if (!status) {
+    status =
+      rawMsg.includes("403") || rawMsg.includes("PERMISSION_DENIED")
+        ? 403
+        : rawMsg.includes("429") || rawMsg.includes("RESOURCE_EXHAUSTED")
+        ? 429
+        : rawMsg.includes("400") || rawMsg.includes("API_KEY_INVALID")
+        ? 400
+        : rawMsg.includes("404") || rawMsg.includes("NOT_FOUND")
+        ? 404
+        : 500;
+  }
+
+  let finalMessage = parsedBodyMessage || rawMsg;
+  if (status === 403) {
+    const detail = parsedBodyMessage
+      ? `${parsedBodyMessage} `
+      : "";
+    finalMessage = `${detail}Gemini returned 403 Forbidden. Make sure GEMINI_API_KEY in Netlify Environment Variables is a valid Google AI Studio Gemini API key (not a Firebase key) with no HTTP referrer restrictions blocking server calls.`;
+  }
+
+  return { status, message: finalMessage };
 }
 
 async function generateAamnaInteraction(
@@ -197,16 +270,23 @@ async function createWithRateLimitFallback(
         timeoutPromise,
       ]);
     } catch (err: unknown) {
+      const details = extractGeminiErrorDetails(err);
       const msg = err instanceof Error ? err.message : String(err);
       if (
+        details.status === 429 ||
+        details.status === 403 ||
+        details.status === 404 ||
         msg.includes("429") ||
         msg.includes("RESOURCE_EXHAUSTED") ||
         msg.includes("Rate limit") ||
         msg.includes("HYDROGEN_TIMEOUT_429")
       ) {
-        hydrogenRateLimitedUntil = Date.now() + 15 * 60 * 1000;
+        if (details.status === 429 || msg.includes("HYDROGEN_TIMEOUT_429")) {
+          hydrogenRateLimitedUntil = Date.now() + 15 * 60 * 1000;
+        }
         console.warn(
-          "Switching to gemini-3.5-flash-lite due to gemini-4-hydrogen rate limit."
+          `Switching to gemini-3.5-flash-lite (${details.status || "timeout"}):`,
+          details.message
         );
       } else {
         throw err;
@@ -354,16 +434,7 @@ export async function handleAamnaChat(
     if (err instanceof ChatApiError) {
       throw err;
     }
-    const message =
-      err instanceof Error ? err.message : "Failed to generate AI response.";
-    const status =
-      message.includes("403") || message.includes("PERMISSION_DENIED")
-        ? 403
-        : message.includes("429") || message.includes("RESOURCE_EXHAUSTED")
-        ? 429
-        : message.includes("400") || message.includes("API_KEY_INVALID")
-        ? 400
-        : 500;
+    const { status, message } = extractGeminiErrorDetails(err);
     throw new ChatApiError(status, message);
   }
 }

@@ -9,8 +9,8 @@ export const AAMNA_PROFILE = {
   grade: "Class 9th",
   city: "Aligarh, Uttar Pradesh",
   birthday: "5 October",
-  label: "AI Character",
-  bio: "Fictional AI companion character · Class 9th · Aligarh · Loves Maths, Jasmine, Light Pink & Arijit Singh.",
+  label: "Companion",
+  bio: "Class 9th · Aligarh · Loves Maths, Jasmine, Light Pink & Arijit Singh.",
   family: [
     { label: "Mother", value: "Musarrat" },
     { label: "Father", value: "Javed Shake" },

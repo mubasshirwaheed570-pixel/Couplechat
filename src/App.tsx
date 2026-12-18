@@ -933,21 +933,18 @@ export default function App() {
             <section className="space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Character Summary
+                  Favourite Things
                 </h2>
                 <button
                   type="button"
                   onClick={() => setCharacterModalOpen(true)}
                   className="text-xs font-medium text-[#008069] hover:underline py-1"
                 >
-                  Full profile
+                  View all
                 </button>
               </div>
               <p className="text-sm text-slate-700 leading-relaxed">
-                {AAMNA_PROFILE.bio}
-              </p>
-              <p className="text-xs text-slate-500">
-                Bestie: Aashi · Fav singer: Arijit Singh · Anniversary: 16 Aug
+                Maths · Light pink · KFC · Arijit Singh · Winter · Cat · Jasmine · Mojito
               </p>
             </section>
 
@@ -1047,7 +1044,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCharacterModalOpen(true)}
-                aria-label="View AI character details"
+                aria-label="View Aamna's profile"
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-white/15 transition-colors md:hidden"
               >
                 <Info className="w-5 h-5" />
